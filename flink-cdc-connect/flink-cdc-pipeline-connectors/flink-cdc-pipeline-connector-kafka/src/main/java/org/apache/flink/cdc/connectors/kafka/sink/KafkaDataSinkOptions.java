@@ -19,6 +19,7 @@ package org.apache.flink.cdc.connectors.kafka.sink;
 
 import org.apache.flink.cdc.common.configuration.ConfigOption;
 import org.apache.flink.cdc.common.configuration.description.Description;
+import org.apache.flink.cdc.connectors.kafka.avro.AvroSerializationSchema;
 import org.apache.flink.cdc.connectors.kafka.json.JsonSerializationType;
 import org.apache.flink.connector.base.DeliveryGuarantee;
 
@@ -107,4 +108,86 @@ public class KafkaDataSinkOptions {
                     .defaultValue(false)
                     .withDescription(
                             "Optional. If this parameter is configured, each debezium record will contain debezium schema information. Is only supported when using debezium-json.");
+
+    // ==================== Schema Registry Options ====================
+
+    /** Prefix for Schema Registry specific properties. */
+    public static final String SCHEMA_REGISTRY_PREFIX = "schema-registry.";
+
+    public static final ConfigOption<ValueSerializationType> VALUE_FORMAT_EXTENDED =
+            key("value.format")
+                    .enumType(ValueSerializationType.class)
+                    .defaultValue(ValueSerializationType.DEBEZIUM_JSON)
+                    .withDescription(
+                            "Defines the format identifier for encoding value data. "
+                                    + "Available options are `debezium-json`, `canal-json`, `avro`, and `debezium-avro`. "
+                                    + "Default option is `debezium-json`. "
+                                    + "For Avro formats, Schema Registry must be configured.");
+
+    public static final ConfigOption<String> SCHEMA_REGISTRY_URL =
+            key("schema-registry.url")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "The URL of the Confluent Schema Registry. "
+                                    + "Required when using Avro serialization formats (avro, debezium-avro). "
+                                    + "Example: http://localhost:8081");
+
+    public static final ConfigOption<Boolean> SCHEMA_REGISTRY_AUTO_REGISTER =
+            key("schema-registry.auto-register-schemas")
+                    .booleanType()
+                    .defaultValue(true)
+                    .withDescription(
+                            "Whether to automatically register schemas with the Schema Registry. "
+                                    + "If false, schemas must be pre-registered. Default is true.");
+
+    public static final ConfigOption<String> SCHEMA_REGISTRY_SUBJECT_NAME_STRATEGY =
+            key("schema-registry.subject-name-strategy")
+                    .stringType()
+                    .defaultValue("TopicNameStrategy")
+                    .withDescription(
+                            "The subject naming strategy for Schema Registry. "
+                                    + "Available options: TopicNameStrategy, RecordNameStrategy, TopicRecordNameStrategy. "
+                                    + "Default is TopicNameStrategy.");
+
+    public static final ConfigOption<String> SCHEMA_REGISTRY_COMPATIBILITY =
+            key("schema-registry.compatibility")
+                    .stringType()
+                    .defaultValue("BACKWARD")
+                    .withDescription(
+                            "The schema compatibility mode for Schema Registry. "
+                                    + "Available options: BACKWARD, FORWARD, FULL, NONE. "
+                                    + "Default is BACKWARD.");
+
+    public static final ConfigOption<String> AVRO_CODEC =
+            key("avro.codec")
+                    .stringType()
+                    .defaultValue("null")
+                    .withDescription(
+                            "The compression codec for Avro serialization. "
+                                    + "Available options: null, deflate, snappy, bzip2. "
+                                    + "Default is null (no compression).");
+
+    /**
+     * Converts subject name strategy string to enum.
+     *
+     * @param strategyName the strategy name
+     * @return the SubjectNameStrategy enum value
+     */
+    public static AvroSerializationSchema.SubjectNameStrategy parseSubjectNameStrategy(
+            String strategyName) {
+        switch (strategyName.toLowerCase()) {
+            case "topicnamestrategy":
+            case "topic":
+                return AvroSerializationSchema.SubjectNameStrategy.TOPIC_NAME;
+            case "recordnamestrategy":
+            case "record":
+                return AvroSerializationSchema.SubjectNameStrategy.RECORD_NAME;
+            case "topicrecordnamestrategy":
+            case "topic-record":
+                return AvroSerializationSchema.SubjectNameStrategy.TOPIC_RECORD_NAME;
+            default:
+                return AvroSerializationSchema.SubjectNameStrategy.TOPIC_NAME;
+        }
+    }
 }
