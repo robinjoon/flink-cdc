@@ -19,13 +19,21 @@ package org.apache.flink.cdc.connectors.kafka.sink;
 
 import org.apache.flink.api.common.serialization.SerializationSchema;
 import org.apache.flink.cdc.common.configuration.ConfigOption;
+import org.apache.flink.cdc.common.configuration.Configuration;
 import org.apache.flink.cdc.common.event.Event;
+import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.factories.DataSinkFactory;
 import org.apache.flink.cdc.common.factories.FactoryHelper;
 import org.apache.flink.cdc.common.pipeline.PipelineOptions;
 import org.apache.flink.cdc.common.sink.DataSink;
+import org.apache.flink.cdc.connectors.kafka.avro.AvroSerializationSchema;
 import org.apache.flink.cdc.connectors.kafka.json.ChangeLogJsonFormatFactory;
 import org.apache.flink.cdc.connectors.kafka.json.JsonSerializationType;
+import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
+import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityValidator;
+import org.apache.flink.cdc.connectors.kafka.registry.SchemaRegistryClient;
+import org.apache.flink.cdc.connectors.kafka.registry.SchemaRegistryConfig;
+import org.apache.flink.cdc.connectors.kafka.registry.SubjectNameStrategy;
 import org.apache.flink.connector.base.DeliveryGuarantee;
 
 import java.time.ZoneId;
@@ -34,11 +42,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
+import java.util.function.Function;
 
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_AUTO_REGISTER_SCHEMA;
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_SCHEMA_COMPATIBILITY_MODE;
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_SUBJECT_NAME_STRATEGY;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.DEBEZIUM_JSON_INCLUDE_SCHEMA_ENABLED;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.KEY_FORMAT;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.PARTITION_STRATEGY;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.PROPERTIES_PREFIX;
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.SCHEMA_REGISTRY_AUTH;
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.SCHEMA_REGISTRY_URL;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.SINK_ADD_TABLEID_TO_HEADER_ENABLED;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.SINK_CUSTOM_HEADER;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.SINK_TABLE_ID_TO_TOPIC_MAPPING;
@@ -50,18 +64,19 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
 
     public static final String IDENTIFIER = "kafka";
 
+    private static final String AVRO_FORMAT = "avro";
+
     @Override
     public DataSink createDataSink(Context context) {
-        KeyFormat keyFormat = context.getFactoryConfiguration().get(KEY_FORMAT);
-        JsonSerializationType jsonSerializationType =
-                context.getFactoryConfiguration().get(KafkaDataSinkOptions.VALUE_FORMAT);
+        Configuration config = context.getFactoryConfiguration();
+        KeyFormat keyFormat = config.get(KEY_FORMAT);
+        JsonSerializationType jsonSerializationType = config.get(VALUE_FORMAT);
 
         FactoryHelper helper = FactoryHelper.createFactoryHelper(this, context);
         helper.validateExcept(
-                PROPERTIES_PREFIX, keyFormat.toString(), jsonSerializationType.toString());
+                PROPERTIES_PREFIX, keyFormat.toString(), jsonSerializationType.toString(), "avro");
 
-        DeliveryGuarantee deliveryGuarantee =
-                context.getFactoryConfiguration().get(KafkaDataSinkOptions.DELIVERY_GUARANTEE);
+        DeliveryGuarantee deliveryGuarantee = config.get(KafkaDataSinkOptions.DELIVERY_GUARANTEE);
         ZoneId zoneId = ZoneId.systemDefault();
         if (!Objects.equals(
                 context.getPipelineConfiguration().get(PipelineOptions.PIPELINE_LOCAL_TIME_ZONE),
@@ -71,16 +86,27 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                             context.getPipelineConfiguration()
                                     .get(PipelineOptions.PIPELINE_LOCAL_TIME_ZONE));
         }
+
+        String topic = config.get(TOPIC);
+        String tableMapping = config.get(SINK_TABLE_ID_TO_TOPIC_MAPPING);
+
         SerializationSchema<Event> keySerialization =
                 KeySerializationFactory.createSerializationSchema(
                         helper.getFormatConfig(keyFormat.toString()), keyFormat, zoneId);
-        SerializationSchema<Event> valueSerialization =
-                ChangeLogJsonFormatFactory.createSerializationSchema(
-                        helper.getFormatConfig(jsonSerializationType.toString()),
-                        jsonSerializationType,
-                        zoneId);
+
+        SerializationSchema<Event> valueSerialization;
+        if (isAvroFormat(config)) {
+            valueSerialization = createAvroSerializationSchema(config, topic, tableMapping);
+        } else {
+            valueSerialization =
+                    ChangeLogJsonFormatFactory.createSerializationSchema(
+                            helper.getFormatConfig(jsonSerializationType.toString()),
+                            jsonSerializationType,
+                            zoneId);
+        }
+
         final Properties kafkaProperties = new Properties();
-        Map<String, String> allOptions = context.getFactoryConfiguration().toMap();
+        Map<String, String> allOptions = config.toMap();
         allOptions.keySet().stream()
                 .filter(key -> key.startsWith(PROPERTIES_PREFIX))
                 .forEach(
@@ -89,15 +115,11 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                             final String subKey = key.substring((PROPERTIES_PREFIX).length());
                             kafkaProperties.put(subKey, value);
                         });
-        String topic = context.getFactoryConfiguration().get(KafkaDataSinkOptions.TOPIC);
-        boolean addTableToHeaderEnabled =
-                context.getFactoryConfiguration()
-                        .get(KafkaDataSinkOptions.SINK_ADD_TABLEID_TO_HEADER_ENABLED);
-        String customHeaders =
-                context.getFactoryConfiguration().get(KafkaDataSinkOptions.SINK_CUSTOM_HEADER);
-        PartitionStrategy partitionStrategy =
-                context.getFactoryConfiguration().get(KafkaDataSinkOptions.PARTITION_STRATEGY);
-        String tableMapping = context.getFactoryConfiguration().get(SINK_TABLE_ID_TO_TOPIC_MAPPING);
+
+        boolean addTableToHeaderEnabled = config.get(SINK_ADD_TABLEID_TO_HEADER_ENABLED);
+        String customHeaders = config.get(SINK_CUSTOM_HEADER);
+        PartitionStrategy partitionStrategy = config.get(PARTITION_STRATEGY);
+
         return new KafkaDataSink(
                 deliveryGuarantee,
                 kafkaProperties,
@@ -109,6 +131,62 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                 addTableToHeaderEnabled,
                 customHeaders,
                 tableMapping);
+    }
+
+    private boolean isAvroFormat(Configuration config) {
+        String valueFormat = config.toMap().get("value.format");
+        return AVRO_FORMAT.equalsIgnoreCase(valueFormat);
+    }
+
+    private SerializationSchema<Event> createAvroSerializationSchema(
+            Configuration config, String topic, String tableMapping) {
+        String registryUrl = config.get(SCHEMA_REGISTRY_URL);
+        if (registryUrl == null || registryUrl.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "schema-registry.url is required when using Avro format");
+        }
+
+        String auth = config.get(SCHEMA_REGISTRY_AUTH);
+        SubjectNameStrategy subjectStrategy = config.get(AVRO_SUBJECT_NAME_STRATEGY);
+        SchemaCompatibilityMode compatibilityMode = config.get(AVRO_SCHEMA_COMPATIBILITY_MODE);
+        boolean autoRegister = config.get(AVRO_AUTO_REGISTER_SCHEMA);
+
+        SchemaRegistryConfig registryConfig =
+                SchemaRegistryConfig.builder()
+                        .url(registryUrl)
+                        .auth(auth)
+                        .subjectNameStrategy(subjectStrategy)
+                        .compatibilityMode(compatibilityMode)
+                        .autoRegisterSchema(autoRegister)
+                        .build();
+
+        SchemaRegistryClient registryClient = new SchemaRegistryClient(registryConfig);
+        SchemaCompatibilityValidator validator =
+                new SchemaCompatibilityValidator(compatibilityMode);
+
+        Function<TableId, String> topicResolver = createTopicResolver(topic, tableMapping);
+
+        return new AvroSerializationSchema(registryClient, validator, topicResolver);
+    }
+
+    private Function<TableId, String> createTopicResolver(String topic, String tableMapping) {
+        if (topic != null && !topic.isEmpty()) {
+            return tableId -> topic;
+        }
+
+        if (tableMapping != null && !tableMapping.isEmpty()) {
+            Map<String, String> mappings = new java.util.HashMap<>();
+            for (String mapping :
+                    tableMapping.split(KafkaDataSinkOptions.DELIMITER_TABLE_MAPPINGS)) {
+                String[] parts = mapping.split(KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC, 2);
+                if (parts.length == 2) {
+                    mappings.put(parts[0].trim(), parts[1].trim());
+                }
+            }
+            return tableId -> mappings.getOrDefault(tableId.toString(), tableId.toString());
+        }
+
+        return TableId::toString;
     }
 
     @Override
@@ -133,6 +211,13 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
         options.add(KafkaDataSinkOptions.DELIVERY_GUARANTEE);
         options.add(SINK_TABLE_ID_TO_TOPIC_MAPPING);
         options.add(DEBEZIUM_JSON_INCLUDE_SCHEMA_ENABLED);
+        // Schema Registry options
+        options.add(SCHEMA_REGISTRY_URL);
+        options.add(SCHEMA_REGISTRY_AUTH);
+        // Avro options
+        options.add(AVRO_SUBJECT_NAME_STRATEGY);
+        options.add(AVRO_SCHEMA_COMPATIBILITY_MODE);
+        options.add(AVRO_AUTO_REGISTER_SCHEMA);
         return options;
     }
 }
