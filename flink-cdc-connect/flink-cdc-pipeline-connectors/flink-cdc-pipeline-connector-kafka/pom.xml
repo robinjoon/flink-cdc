@@ -30,7 +30,16 @@ limitations under the License.
 
     <properties>
         <version.kafka>3.4.0</version.kafka>
+        <version.avro>1.11.3</version.avro>
+        <version.confluent>7.5.0</version.confluent>
     </properties>
+
+    <repositories>
+        <repository>
+            <id>confluent</id>
+            <url>https://packages.confluent.io/maven/</url>
+        </repository>
+    </repositories>
 
     <dependencies>
         <dependency>
@@ -93,6 +102,26 @@ limitations under the License.
             <groupId>org.apache.kafka</groupId>
             <artifactId>connect-json</artifactId>
             <version>${version.kafka}</version>
+        </dependency>
+
+        <!-- Avro dependencies -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+            <version>${version.avro}</version>
+        </dependency>
+
+        <!-- Confluent Schema Registry dependencies -->
+        <dependency>
+            <groupId>io.confluent</groupId>
+            <artifactId>kafka-schema-registry-client</artifactId>
+            <version>${version.confluent}</version>
+        </dependency>
+
+        <dependency>
+            <groupId>io.confluent</groupId>
+            <artifactId>kafka-avro-serializer</artifactId>
+            <version>${version.confluent}</version>
         </dependency>
     </dependencies>
 
