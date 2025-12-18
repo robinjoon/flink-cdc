@@ -20,6 +20,8 @@ package org.apache.flink.cdc.connectors.kafka.sink;
 import org.apache.flink.cdc.common.configuration.ConfigOption;
 import org.apache.flink.cdc.common.configuration.description.Description;
 import org.apache.flink.cdc.connectors.kafka.json.JsonSerializationType;
+import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
+import org.apache.flink.cdc.connectors.kafka.registry.SubjectNameStrategy;
 import org.apache.flink.connector.base.DeliveryGuarantee;
 
 import static org.apache.flink.cdc.common.configuration.ConfigOptions.key;
@@ -107,4 +109,73 @@ public class KafkaDataSinkOptions {
                     .defaultValue(false)
                     .withDescription(
                             "Optional. If this parameter is configured, each debezium record will contain debezium schema information. Is only supported when using debezium-json.");
+
+    // ================================
+    // Schema Registry Options
+    // ================================
+
+    public static final ConfigOption<String> SCHEMA_REGISTRY_URL =
+            key("schema-registry.url")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "URL of the Confluent Schema Registry. Required when using Avro serialization format.");
+
+    public static final ConfigOption<String> SCHEMA_REGISTRY_AUTH =
+            key("schema-registry.auth")
+                    .stringType()
+                    .noDefaultValue()
+                    .withDescription(
+                            "Authentication credentials for Schema Registry in format 'username:password'. Optional.");
+
+    // ================================
+    // Avro Serialization Options
+    // ================================
+
+    public static final ConfigOption<SubjectNameStrategy> AVRO_SUBJECT_NAME_STRATEGY =
+            key("avro.subject-name-strategy")
+                    .enumType(SubjectNameStrategy.class)
+                    .defaultValue(SubjectNameStrategy.TOPIC_NAME)
+                    .withDescription(
+                            Description.builder()
+                                    .text(
+                                            "Strategy for determining Schema Registry subject names. ")
+                                    .text("Available options: 'topic-name' (uses topic name), ")
+                                    .text("'record-name' (uses table identifier), ")
+                                    .text("'topic-record-name' (combines topic and table). ")
+                                    .text("Default is 'topic-name'.")
+                                    .build());
+
+    public static final ConfigOption<SchemaCompatibilityMode> AVRO_SCHEMA_COMPATIBILITY_MODE =
+            key("avro.schema-compatibility-mode")
+                    .enumType(SchemaCompatibilityMode.class)
+                    .defaultValue(SchemaCompatibilityMode.STRICT)
+                    .withDescription(
+                            Description.builder()
+                                    .text(
+                                            "Schema compatibility mode for validating source schema against registry schema. ")
+                                    .text("Available options: ")
+                                    .text("'strict' (exact match required), ")
+                                    .text("'forward' (source can have fewer fields), ")
+                                    .text("'backward' (source can have more fields), ")
+                                    .text("'full' (forward + backward), ")
+                                    .text("'none' (no validation). ")
+                                    .text("Default is 'strict'.")
+                                    .build());
+
+    public static final ConfigOption<Boolean> AVRO_AUTO_REGISTER_SCHEMA =
+            key("avro.auto-register-schema")
+                    .booleanType()
+                    .defaultValue(false)
+                    .withDescription(
+                            "Whether to automatically register schemas to Schema Registry. "
+                                    + "Default is false. Not recommended for production environments.");
+
+    public static final ConfigOption<String> AVRO_ON_SCHEMA_INCOMPATIBLE =
+            key("avro.on-schema-incompatible")
+                    .stringType()
+                    .defaultValue("fail")
+                    .withDescription(
+                            "Action to take when source schema is incompatible with registry schema. "
+                                    + "Currently only 'fail' is supported, which terminates the pipeline immediately.");
 }

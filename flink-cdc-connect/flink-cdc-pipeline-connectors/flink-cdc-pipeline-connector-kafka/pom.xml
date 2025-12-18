@@ -30,7 +30,16 @@ limitations under the License.
 
     <properties>
         <version.kafka>3.4.0</version.kafka>
+        <version.avro>1.11.3</version.avro>
+        <version.confluent>7.5.0</version.confluent>
     </properties>
+
+    <repositories>
+        <repository>
+            <id>confluent</id>
+            <url>https://packages.confluent.io/maven/</url>
+        </repository>
+    </repositories>
 
     <dependencies>
         <dependency>
@@ -94,6 +103,39 @@ limitations under the License.
             <artifactId>connect-json</artifactId>
             <version>${version.kafka}</version>
         </dependency>
+
+        <!-- Avro -->
+        <dependency>
+            <groupId>org.apache.avro</groupId>
+            <artifactId>avro</artifactId>
+            <version>${version.avro}</version>
+        </dependency>
+
+        <!-- Confluent Schema Registry Client -->
+        <dependency>
+            <groupId>io.confluent</groupId>
+            <artifactId>kafka-schema-registry-client</artifactId>
+            <version>${version.confluent}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.kafka</groupId>
+                    <artifactId>kafka-clients</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+
+        <!-- Confluent Avro Serializer -->
+        <dependency>
+            <groupId>io.confluent</groupId>
+            <artifactId>kafka-avro-serializer</artifactId>
+            <version>${version.confluent}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>org.apache.kafka</groupId>
+                    <artifactId>kafka-clients</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
     </dependencies>
 
     <build>
@@ -115,6 +157,8 @@ limitations under the License.
                                 <includes>
                                     <include>org.apache.kafka:*</include>
                                     <include>org.apache.flink:flink-connector-kafka</include>
+                                    <include>org.apache.avro:avro</include>
+                                    <include>io.confluent:*</include>
                                 </includes>
                             </artifactSet>
                             <relocations>
@@ -132,6 +176,14 @@ limitations under the License.
                                 <relocation>
                                     <pattern>org.apache.flink.streaming.connectors.kafka</pattern>
                                     <shadedPattern>org.apache.flink.cdc.connectors.kafka.shaded.org.apache.flink.streaming.connectors.kafka</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>org.apache.avro</pattern>
+                                    <shadedPattern>org.apache.flink.cdc.connectors.kafka.shaded.org.apache.avro</shadedPattern>
+                                </relocation>
+                                <relocation>
+                                    <pattern>io.confluent</pattern>
+                                    <shadedPattern>org.apache.flink.cdc.connectors.kafka.shaded.io.confluent</shadedPattern>
                                 </relocation>
                             </relocations>
                         </configuration>
