@@ -19,7 +19,6 @@ package org.apache.flink.cdc.connectors.kafka.sink;
 
 import org.apache.flink.cdc.common.configuration.ConfigOption;
 import org.apache.flink.cdc.common.configuration.description.Description;
-import org.apache.flink.cdc.connectors.kafka.json.JsonSerializationType;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
 import org.apache.flink.cdc.connectors.kafka.registry.SubjectNameStrategy;
 import org.apache.flink.connector.base.DeliveryGuarantee;
@@ -58,13 +57,13 @@ public class KafkaDataSinkOptions {
                             "Defines the format identifier for encoding key data, "
                                     + "available options are `csv` and `json`, default option is `json`.");
 
-    public static final ConfigOption<JsonSerializationType> VALUE_FORMAT =
+    public static final ConfigOption<ValueFormat> VALUE_FORMAT =
             key("value.format")
-                    .enumType(JsonSerializationType.class)
-                    .defaultValue(JsonSerializationType.DEBEZIUM_JSON)
+                    .enumType(ValueFormat.class)
+                    .defaultValue(ValueFormat.DEBEZIUM_JSON)
                     .withDescription(
                             "Defines the format identifier for encoding value data, "
-                                    + "available options are `debezium-json` and `canal-json`, default option is `debezium-json`.");
+                                    + "available options are `debezium-json`, `canal-json`, and `avro`, default option is `debezium-json`.");
 
     public static final ConfigOption<String> TOPIC =
             key("topic")

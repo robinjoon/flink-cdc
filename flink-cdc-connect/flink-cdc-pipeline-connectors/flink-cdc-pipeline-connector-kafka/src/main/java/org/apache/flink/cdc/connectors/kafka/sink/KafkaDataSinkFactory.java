@@ -21,14 +21,13 @@ import org.apache.flink.api.common.serialization.SerializationSchema;
 import org.apache.flink.cdc.common.configuration.ConfigOption;
 import org.apache.flink.cdc.common.configuration.Configuration;
 import org.apache.flink.cdc.common.event.Event;
-import org.apache.flink.cdc.common.event.TableId;
 import org.apache.flink.cdc.common.factories.DataSinkFactory;
 import org.apache.flink.cdc.common.factories.FactoryHelper;
 import org.apache.flink.cdc.common.pipeline.PipelineOptions;
 import org.apache.flink.cdc.common.sink.DataSink;
 import org.apache.flink.cdc.connectors.kafka.avro.AvroSerializationSchema;
+import org.apache.flink.cdc.connectors.kafka.avro.TopicResolver;
 import org.apache.flink.cdc.connectors.kafka.json.ChangeLogJsonFormatFactory;
-import org.apache.flink.cdc.connectors.kafka.json.JsonSerializationType;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityValidator;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaRegistryClient;
@@ -42,7 +41,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
 import java.util.Set;
-import java.util.function.Function;
 
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_AUTO_REGISTER_SCHEMA;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_SCHEMA_COMPATIBILITY_MODE;
@@ -64,17 +62,14 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
 
     public static final String IDENTIFIER = "kafka";
 
-    private static final String AVRO_FORMAT = "avro";
-
     @Override
     public DataSink createDataSink(Context context) {
         Configuration config = context.getFactoryConfiguration();
         KeyFormat keyFormat = config.get(KEY_FORMAT);
-        JsonSerializationType jsonSerializationType = config.get(VALUE_FORMAT);
+        ValueFormat valueFormat = config.get(VALUE_FORMAT);
 
         FactoryHelper helper = FactoryHelper.createFactoryHelper(this, context);
-        helper.validateExcept(
-                PROPERTIES_PREFIX, keyFormat.toString(), jsonSerializationType.toString(), "avro");
+        helper.validateExcept(PROPERTIES_PREFIX, keyFormat.toString(), valueFormat.toString());
 
         DeliveryGuarantee deliveryGuarantee = config.get(KafkaDataSinkOptions.DELIVERY_GUARANTEE);
         ZoneId zoneId = ZoneId.systemDefault();
@@ -95,13 +90,13 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                         helper.getFormatConfig(keyFormat.toString()), keyFormat, zoneId);
 
         SerializationSchema<Event> valueSerialization;
-        if (isAvroFormat(config)) {
+        if (valueFormat.isAvroFormat()) {
             valueSerialization = createAvroSerializationSchema(config, topic, tableMapping);
         } else {
             valueSerialization =
                     ChangeLogJsonFormatFactory.createSerializationSchema(
-                            helper.getFormatConfig(jsonSerializationType.toString()),
-                            jsonSerializationType,
+                            helper.getFormatConfig(valueFormat.toString()),
+                            valueFormat.toJsonSerializationType(),
                             zoneId);
         }
 
@@ -133,11 +128,6 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                 tableMapping);
     }
 
-    private boolean isAvroFormat(Configuration config) {
-        String valueFormat = config.toMap().get("value.format");
-        return AVRO_FORMAT.equalsIgnoreCase(valueFormat);
-    }
-
     private SerializationSchema<Event> createAvroSerializationSchema(
             Configuration config, String topic, String tableMapping) {
         String registryUrl = config.get(SCHEMA_REGISTRY_URL);
@@ -164,29 +154,14 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
         SchemaCompatibilityValidator validator =
                 new SchemaCompatibilityValidator(compatibilityMode);
 
-        Function<TableId, String> topicResolver = createTopicResolver(topic, tableMapping);
+        TopicResolver topicResolver =
+                TopicResolver.create(
+                        topic,
+                        tableMapping,
+                        KafkaDataSinkOptions.DELIMITER_TABLE_MAPPINGS,
+                        KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC);
 
         return new AvroSerializationSchema(registryClient, validator, topicResolver);
-    }
-
-    private Function<TableId, String> createTopicResolver(String topic, String tableMapping) {
-        if (topic != null && !topic.isEmpty()) {
-            return tableId -> topic;
-        }
-
-        if (tableMapping != null && !tableMapping.isEmpty()) {
-            Map<String, String> mappings = new java.util.HashMap<>();
-            for (String mapping :
-                    tableMapping.split(KafkaDataSinkOptions.DELIMITER_TABLE_MAPPINGS)) {
-                String[] parts = mapping.split(KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC, 2);
-                if (parts.length == 2) {
-                    mappings.put(parts[0].trim(), parts[1].trim());
-                }
-            }
-            return tableId -> mappings.getOrDefault(tableId.toString(), tableId.toString());
-        }
-
-        return TableId::toString;
     }
 
     @Override
