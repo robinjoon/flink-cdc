@@ -26,6 +26,7 @@ import org.apache.flink.cdc.common.factories.FactoryHelper;
 import org.apache.flink.cdc.common.pipeline.PipelineOptions;
 import org.apache.flink.cdc.common.sink.DataSink;
 import org.apache.flink.cdc.connectors.kafka.avro.AvroSerializationSchema;
+import org.apache.flink.cdc.connectors.kafka.avro.DebeziumAvroSerializationSchema;
 import org.apache.flink.cdc.connectors.kafka.avro.TopicResolver;
 import org.apache.flink.cdc.connectors.kafka.json.ChangeLogJsonFormatFactory;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
@@ -92,6 +93,8 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
         SerializationSchema<Event> valueSerialization;
         if (valueFormat.isAvroFormat()) {
             valueSerialization = createAvroSerializationSchema(config, topic, tableMapping);
+        } else if (valueFormat.isDebeziumAvroFormat()) {
+            valueSerialization = createDebeziumAvroSerializationSchema(config, topic, tableMapping);
         } else {
             valueSerialization =
                     ChangeLogJsonFormatFactory.createSerializationSchema(
@@ -162,6 +165,42 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                         KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC);
 
         return new AvroSerializationSchema(registryClient, validator, topicResolver);
+    }
+
+    private SerializationSchema<Event> createDebeziumAvroSerializationSchema(
+            Configuration config, String topic, String tableMapping) {
+        String registryUrl = config.get(SCHEMA_REGISTRY_URL);
+        if (registryUrl == null || registryUrl.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "schema-registry.url is required when using Debezium Avro format");
+        }
+
+        String auth = config.get(SCHEMA_REGISTRY_AUTH);
+        SubjectNameStrategy subjectStrategy = config.get(AVRO_SUBJECT_NAME_STRATEGY);
+        SchemaCompatibilityMode compatibilityMode = config.get(AVRO_SCHEMA_COMPATIBILITY_MODE);
+        boolean autoRegister = config.get(AVRO_AUTO_REGISTER_SCHEMA);
+
+        SchemaRegistryConfig registryConfig =
+                SchemaRegistryConfig.builder()
+                        .url(registryUrl)
+                        .auth(auth)
+                        .subjectNameStrategy(subjectStrategy)
+                        .compatibilityMode(compatibilityMode)
+                        .autoRegisterSchema(autoRegister)
+                        .build();
+
+        SchemaRegistryClient registryClient = new SchemaRegistryClient(registryConfig);
+        SchemaCompatibilityValidator validator =
+                new SchemaCompatibilityValidator(compatibilityMode);
+
+        TopicResolver topicResolver =
+                TopicResolver.create(
+                        topic,
+                        tableMapping,
+                        KafkaDataSinkOptions.DELIMITER_TABLE_MAPPINGS,
+                        KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC);
+
+        return new DebeziumAvroSerializationSchema(registryClient, validator, topicResolver);
     }
 
     @Override

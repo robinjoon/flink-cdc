@@ -28,8 +28,11 @@ public enum ValueFormat {
     /** Canal JSON format. */
     CANAL_JSON("canal-json"),
 
-    /** Avro format with Schema Registry. */
-    AVRO("avro");
+    /** Avro format with Schema Registry (record only). */
+    AVRO("avro"),
+
+    /** Debezium Avro format with Schema Registry (envelope with before/after/op/source). */
+    DEBEZIUM_AVRO("debezium-avro");
 
     private final String value;
 
@@ -47,9 +50,19 @@ public enum ValueFormat {
         return this == DEBEZIUM_JSON || this == CANAL_JSON;
     }
 
-    /** Check if this format is Avro. */
+    /** Check if this format is Avro (simple record). */
     public boolean isAvroFormat() {
         return this == AVRO;
+    }
+
+    /** Check if this format is Debezium Avro (envelope). */
+    public boolean isDebeziumAvroFormat() {
+        return this == DEBEZIUM_AVRO;
+    }
+
+    /** Check if this format requires Schema Registry. */
+    public boolean requiresSchemaRegistry() {
+        return this == AVRO || this == DEBEZIUM_AVRO;
     }
 
     /** Convert to JsonSerializationType if applicable. */
