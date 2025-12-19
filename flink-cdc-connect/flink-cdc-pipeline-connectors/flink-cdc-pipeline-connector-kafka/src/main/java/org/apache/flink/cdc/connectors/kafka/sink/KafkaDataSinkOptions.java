@@ -19,6 +19,7 @@ package org.apache.flink.cdc.connectors.kafka.sink;
 
 import org.apache.flink.cdc.common.configuration.ConfigOption;
 import org.apache.flink.cdc.common.configuration.description.Description;
+import org.apache.flink.cdc.connectors.kafka.avro.AvroEncoding;
 import org.apache.flink.cdc.connectors.kafka.registry.SchemaCompatibilityMode;
 import org.apache.flink.cdc.connectors.kafka.registry.SubjectNameStrategy;
 import org.apache.flink.connector.base.DeliveryGuarantee;
@@ -169,6 +170,21 @@ public class KafkaDataSinkOptions {
                     .withDescription(
                             "Whether to automatically register schemas to Schema Registry. "
                                     + "Default is false. Not recommended for production environments.");
+
+    public static final ConfigOption<AvroEncoding> AVRO_ENCODING =
+            key("avro.encoding")
+                    .enumType(AvroEncoding.class)
+                    .defaultValue(AvroEncoding.BINARY)
+                    .withDescription(
+                            Description.builder()
+                                    .text("Avro encoding format. ")
+                                    .text(
+                                            "'binary' (default): Compact binary format with Schema Registry wire format. ")
+                                    .text(
+                                            "'json': Human-readable JSON format without Schema Registry prefix. ")
+                                    .text(
+                                            "Use 'json' for debugging or when consumers expect plain JSON.")
+                                    .build());
 
     public static final ConfigOption<String> AVRO_ON_SCHEMA_INCOMPATIBLE =
             key("avro.on-schema-incompatible")

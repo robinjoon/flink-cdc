@@ -36,7 +36,7 @@ import io.confluent.kafka.schemaregistry.client.SchemaMetadata;
 import org.apache.avro.generic.GenericData;
 import org.apache.avro.generic.GenericDatumWriter;
 import org.apache.avro.generic.GenericRecord;
-import org.apache.avro.io.BinaryEncoder;
+import org.apache.avro.io.Encoder;
 import org.apache.avro.io.EncoderFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -78,19 +78,30 @@ public class DebeziumAvroSerializationSchema implements SerializationSchema<Even
     private final SchemaRegistryClient registryClient;
     private final SchemaCompatibilityValidator validator;
     private final Function<TableId, String> topicResolver;
+    private final AvroEncoding encoding;
 
     private final Map<TableId, CachedEnvelopeSchema> schemaCache = new HashMap<>();
 
     private transient ByteArrayOutputStream outputStream;
-    private transient BinaryEncoder encoder;
+    private transient Encoder encoder;
 
     public DebeziumAvroSerializationSchema(
             SchemaRegistryClient registryClient,
             SchemaCompatibilityValidator validator,
-            Function<TableId, String> topicResolver) {
+            Function<TableId, String> topicResolver,
+            AvroEncoding encoding) {
         this.registryClient = registryClient;
         this.validator = validator;
         this.topicResolver = topicResolver;
+        this.encoding = encoding;
+    }
+
+    /** Constructor with default BINARY encoding for backward compatibility. */
+    public DebeziumAvroSerializationSchema(
+            SchemaRegistryClient registryClient,
+            SchemaCompatibilityValidator validator,
+            Function<TableId, String> topicResolver) {
+        this(registryClient, validator, topicResolver, AvroEncoding.BINARY);
     }
 
     @Override
@@ -236,7 +247,7 @@ public class DebeziumAvroSerializationSchema implements SerializationSchema<Even
 
         try {
             GenericRecord envelope = createEnvelopeRecord(event, cached);
-            return encodeWithSchemaId(envelope, cached.schemaId, cached.envelopeSchema);
+            return encodeRecord(envelope, cached.schemaId, cached.envelopeSchema);
         } catch (Exception e) {
             throw new SchemaIncompatibleException(
                     tableId,
@@ -296,14 +307,24 @@ public class DebeziumAvroSerializationSchema implements SerializationSchema<Even
         }
     }
 
-    private byte[] encodeWithSchemaId(
-            GenericRecord record, int schemaId, org.apache.avro.Schema schema) throws IOException {
+    private byte[] encodeRecord(GenericRecord record, int schemaId, org.apache.avro.Schema schema)
+            throws IOException {
         outputStream.reset();
-        outputStream.write(MAGIC_BYTE);
-        outputStream.write(ByteBuffer.allocate(4).putInt(schemaId).array());
+
+        if (encoding == AvroEncoding.BINARY) {
+            // Binary encoding with Schema Registry wire format (magic byte + schema ID)
+            outputStream.write(MAGIC_BYTE);
+            outputStream.write(ByteBuffer.allocate(4).putInt(schemaId).array());
+            encoder =
+                    EncoderFactory.get()
+                            .binaryEncoder(
+                                    outputStream, (org.apache.avro.io.BinaryEncoder) encoder);
+        } else {
+            // JSON encoding without Schema Registry prefix
+            encoder = EncoderFactory.get().jsonEncoder(schema, outputStream);
+        }
 
         GenericDatumWriter<GenericRecord> writer = new GenericDatumWriter<>(schema);
-        encoder = EncoderFactory.get().binaryEncoder(outputStream, encoder);
         writer.write(record, encoder);
         encoder.flush();
 

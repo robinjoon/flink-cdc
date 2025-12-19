@@ -25,6 +25,7 @@ import org.apache.flink.cdc.common.factories.DataSinkFactory;
 import org.apache.flink.cdc.common.factories.FactoryHelper;
 import org.apache.flink.cdc.common.pipeline.PipelineOptions;
 import org.apache.flink.cdc.common.sink.DataSink;
+import org.apache.flink.cdc.connectors.kafka.avro.AvroEncoding;
 import org.apache.flink.cdc.connectors.kafka.avro.AvroSerializationSchema;
 import org.apache.flink.cdc.connectors.kafka.avro.DebeziumAvroSerializationSchema;
 import org.apache.flink.cdc.connectors.kafka.avro.TopicResolver;
@@ -44,6 +45,7 @@ import java.util.Properties;
 import java.util.Set;
 
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_AUTO_REGISTER_SCHEMA;
+import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_ENCODING;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_SCHEMA_COMPATIBILITY_MODE;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.AVRO_SUBJECT_NAME_STRATEGY;
 import static org.apache.flink.cdc.connectors.kafka.sink.KafkaDataSinkOptions.DEBEZIUM_JSON_INCLUDE_SCHEMA_ENABLED;
@@ -179,6 +181,7 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
         SubjectNameStrategy subjectStrategy = config.get(AVRO_SUBJECT_NAME_STRATEGY);
         SchemaCompatibilityMode compatibilityMode = config.get(AVRO_SCHEMA_COMPATIBILITY_MODE);
         boolean autoRegister = config.get(AVRO_AUTO_REGISTER_SCHEMA);
+        AvroEncoding encoding = config.get(AVRO_ENCODING);
 
         SchemaRegistryConfig registryConfig =
                 SchemaRegistryConfig.builder()
@@ -200,7 +203,8 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
                         KafkaDataSinkOptions.DELIMITER_TABLE_MAPPINGS,
                         KafkaDataSinkOptions.DELIMITER_SELECTOR_TOPIC);
 
-        return new DebeziumAvroSerializationSchema(registryClient, validator, topicResolver);
+        return new DebeziumAvroSerializationSchema(
+                registryClient, validator, topicResolver, encoding);
     }
 
     @Override
@@ -232,6 +236,7 @@ public class KafkaDataSinkFactory implements DataSinkFactory {
         options.add(AVRO_SUBJECT_NAME_STRATEGY);
         options.add(AVRO_SCHEMA_COMPATIBILITY_MODE);
         options.add(AVRO_AUTO_REGISTER_SCHEMA);
+        options.add(AVRO_ENCODING);
         return options;
     }
 }
